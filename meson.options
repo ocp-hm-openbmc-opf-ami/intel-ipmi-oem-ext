@@ -8,3 +8,4 @@ option('disable-special-mode', type:'boolean', value: false,description: 'Disabl
 option('configurable-fru', type: 'boolean', value:false, description: 'Configurable FRU  Support by enabling and disabling the configurable-fru option',)
 option('apisensor', type: 'feature', value: 'disabled', description: 'Enables APISensor Support.',)
 option('redfish-map-path', type: 'string', value: '/usr/share/intel-ipmi-oem/sel_redfish_map.json', description: 'Path to the IPMI->Redfish SEL message map JSON file installed on the BMC.')
+option('block-pldm-sensor', type: 'feature', value: 'disabled', description: 'Block PLDM service sensors from IPMI SDR.',)

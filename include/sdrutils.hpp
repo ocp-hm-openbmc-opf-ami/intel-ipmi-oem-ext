@@ -224,7 +224,6 @@ inline IPMIStatsTable sdrStatsTable;
 inline boost::container::flat_map<std::string, std::pair<uint8_t, uint8_t>>
     sensorPathToSensorTypeCache;
 #endif
-
 inline static void filterSensors(SensorSubTree& subtree)
 {
     subtree.erase(
@@ -232,8 +231,14 @@ inline static void filterSensors(SensorSubTree& subtree)
                        [](SensorSubTree::value_type& kv) {
                            auto& [_, serviceToIfaces] = kv;
 
+#ifdef BLOCK_PLDM_SERVICE_SENSOR
+                           static std::array<const char*, 2> serviceFilter = {
+                               "xyz.openbmc_project.Pmt",
+                               "xyz.openbmc_project.PLDM"};
+#else
                            static std::array<const char*, 1> serviceFilter = {
                                "xyz.openbmc_project.Pmt"};
+#endif
 
                            for (const char* service : serviceFilter)
                            {
