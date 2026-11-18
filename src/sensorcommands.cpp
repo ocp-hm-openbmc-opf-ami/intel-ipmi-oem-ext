@@ -3562,8 +3562,7 @@ ipmi::RspType<> ipmiPefSetConfParamCmd(uint8_t ParamSelector,
             }
             if ((entryData.at(0) == eventData0) ||
                 ((entryData.at(0) & reserveBit1) == reserveBit1) ||
-                ((entryData.at(1) & numAlertPolicyEntry) > 4) ||
-                ((entryData.at(1) & pefControlValue) == 0))
+                ((entryData.at(1) & numAlertPolicyEntry) > 4))
             {
                 return ipmi::responseInvalidFieldRequest();
             }
