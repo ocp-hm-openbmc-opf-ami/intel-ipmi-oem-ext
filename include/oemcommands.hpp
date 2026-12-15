@@ -19,6 +19,10 @@
 #include <ipmid/api-types.hpp>
 #include <user_channel/user_layer.hpp>
 
+#include <cstdint>
+#include <filesystem>
+
+namespace fs = std::filesystem;
 namespace ipmi
 {
 namespace intel
@@ -252,6 +256,7 @@ static constexpr Cmd cmdOEMSetFirewallConfiguration = 0x76;
 static constexpr Cmd cmdOEMGetFirewallConfiguration = 0x77;
 static constexpr Cmd cmdOEMGetSELPolicy = 0x7E;
 static constexpr Cmd cmdOEMSetSELPolicy = 0x7F;
+static constexpr Cmd cmdOEMGetBmcInterfaceStatus = 0x3D;
 static constexpr Cmd cmdOEMGetKCSStatus = 0x3E;
 static constexpr Cmd cmdOEMSetKCSStatus = 0x3F;
 static constexpr Cmd cmdOEMEnDisPowerSaveMode = 0xAA;
@@ -267,11 +272,63 @@ static constexpr Cmd cmdSetBmcServicePortValue = 0xE3;
 static constexpr Cmd cmdGetBmcServicePortValue = 0xE4;
 static constexpr Cmd cmdOEMSetExtlogConfigs = 0xE5;
 static constexpr Cmd cmdOEMGetExtlogConfigs = 0xE6;
-static constexpr Cmd cmdOEMClearSessionInfo = 0xd5;
+static constexpr Cmd cmdOEMSendPldmMessage = 0xd5;
+static constexpr Cmd cmdOEMClearSessionInfo = 0xd6;
 static constexpr Cmd cmdGetBiosPostCode = 0xD1;
 constexpr auto cmdGetBiosPostCodeToIpmiMaxSize = 248;
 static constexpr Cmd cmdOEMGetTimezone = 0x9E;
 static constexpr Cmd cmdOEMSetTimezone = 0x9F;
+static constexpr Cmd cmdGetNTPConfig = 0xA7;
+static constexpr Cmd cmdSetNTPConfig = 0xA8;
+
+// NTP configuration (Cmd 0xA7/0xA8): wire protocol and D-Bus objects.
+enum class NtpSetOp : uint8_t
+{
+    mode = 0x01,
+    server = 0x02,
+    restart = 0x03,
+};
+enum class NtpGetOp : uint8_t
+{
+    mode = 0x01,
+    server = 0x02,
+};
+enum class NtpModeByte : uint8_t
+{
+    manual = 0x00,
+    ntp = 0x01,
+    ntpsec = 0x02,
+};
+enum class NtpServerKind : uint8_t
+{
+    ntp = 0x01,
+    secureNtp = 0x02,
+};
+static constexpr uint8_t maxNtpServers = 3;
+static constexpr uint8_t maxNtpServerLen = 253;
+namespace ntp
+{
+static constexpr const char* ntpSecService =
+    "xyz.openbmc_project.NTPsec.Config";
+static constexpr const char* ntpSecObjPath = "/xyz/openbmc_project/NTPsec";
+static constexpr const char* ntpSecIntf = "xyz.openbmc_project.NTPsec.Config";
+static constexpr const char* ntpSecProp = "ServerConfig";
+static constexpr const char* ntpdUnitName = "ntpd.service";
+static constexpr const char* staticNtpProp = "StaticNTPServers";
+static constexpr const char* timesyncdUnitName = "systemd-timesyncd.service";
+static constexpr const char* timeSyncObjPath =
+    "/xyz/openbmc_project/time/sync_method";
+static constexpr const char* timeSyncIntf =
+    "xyz.openbmc_project.Time.Synchronization";
+static constexpr const char* timeSyncProp = "TimeSyncMethod";
+static constexpr const char* modeManual =
+    "xyz.openbmc_project.Time.Synchronization.Method.Manual";
+static constexpr const char* modeNtp =
+    "xyz.openbmc_project.Time.Synchronization.Method.NTP";
+static constexpr const char* modeNtpSec =
+    "xyz.openbmc_project.Time.Synchronization.Method.NTPSec";
+} // namespace ntp
+
 // 0xF1 to 0xFC reserved for IPMI Firmware update
 static constexpr Cmd cmdGetFWupdateProgress = 0xF1;
 static constexpr Cmd cmdSetPreserveConfig = 0xF2;
@@ -285,6 +342,7 @@ static constexpr Cmd cmdGetFWUpdateApplyTime = 0xF9;
 static constexpr Cmd cmdOEMAddExtendedSel = 0xCC;
 static constexpr Cmd cmdOEMGetExtendedSel = 0xCD;
 static constexpr Cmd cmdOEMGetPartialExtendedSel = 0xCE;
+static constexpr Cmd cmdOEMRestoreToDefaults = 0x66;
 
 namespace network
 {
@@ -485,7 +543,6 @@ static constexpr uint8_t oemRecordType = 0xDF;
 static constexpr uint8_t extendedSelSignature = 0xAA;
 static constexpr uint8_t selDataSize = 13;
 static constexpr const uint8_t extendedSelMaxSize = 128;
-namespace fs = std::filesystem;
 static constexpr const char* service = "xyz.openbmc_project.Logging";
 static constexpr const char* interface = "xyz.openbmc_project.Logging.Entry";
 
@@ -548,10 +605,6 @@ static constexpr const uint8_t targetInstanceShift = 1;
 
 static constexpr const uint8_t readCRC32AndSize = 0x01;
 static constexpr const uint8_t readCACertFile = 0x02;
-
-// SMTP Config parameters:
-static constexpr const uint8_t min_recipient = 0x01;
-static constexpr const uint8_t max_recipient = 0x04;
 
 static constexpr const char* healthStatusInterface =
     "xyz.openbmc_project.Common.Status";
@@ -721,7 +774,6 @@ enum class smtpSetting : uint8_t
     ipAdd = 0x3,
     passWord = 0x4,
     port = 0x5,
-    recMailId = 0x6,
     senderMailId = 0x7,
     tlsEnable = 0x8,
     userName = 0x9,
@@ -828,3 +880,29 @@ enum class KCSStatus : uint8_t
     Disable = 0x00,
     Enable = 0x01,
 };
+namespace ifaceStatus
+{
+
+constexpr const char* udcPath = "/sys/kernel/config/usb_gadget/eth/UDC";
+
+// Interface flags
+constexpr uint8_t ipmiOverUsbIfc = 0x01;
+constexpr uint8_t lanOverUsbIfc = 0x02;
+constexpr uint8_t redfishIfc = 0x04;
+
+// Interface state
+constexpr uint8_t ifcNotStarted = 0x00;
+constexpr uint8_t ifcStateStarted = 0x02;
+constexpr uint8_t ifcStateReady = 0x06;
+
+// Bit 0 of a status byte: the interface is supported on this platform
+constexpr uint8_t featureEnabledBit = 0x01;
+
+// Ports bmcweb listens on once the Redfish interface is ready
+constexpr int redfishHttpsPort = 443;
+constexpr int redfishHttpPort = 80;
+
+// Timeout for the non-blocking connect() probe of the Redfish ports
+constexpr int portProbeTimeoutMs = 200;
+
+} // namespace ifaceStatus
